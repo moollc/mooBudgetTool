@@ -202,6 +202,7 @@
     <script src="./src/core/logic/DocumentProjection.js"></script>
     <script src="./src/core/logic/ShootSchedule.js"></script>
     <script src="./src/core/logic/SavedDocs.js"></script>
+    <script src="./src/core/logic/ProductionMoney.js"></script>
     <!-- Tier 5B: WebAssembly Conflict Diffing Engine (Phase 63) -->
     <script src="./src/core/wasm/mbt_wasm.js"></script>
     <script>
@@ -2655,6 +2656,8 @@
             function finishCopy(chosenName) {
                 copy.projectName = chosenName;
                 copy._historyBudgetId = mBTBatch2.uuid();
+                /* A duplicate is a different job: new money reference, no invoices or payments. */
+                if (window.mBTMoney && typeof mBTMoney.afterDuplicate === 'function') mBTMoney.afterDuplicate(copy);
                 if (copy.exchangeRateState) {
                     copy.exchangeRateState.createdAt = new Date().toISOString();
                     copy.exchangeRateState.updatedAt = copy.exchangeRateState.createdAt;

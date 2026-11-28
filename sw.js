@@ -50,6 +50,7 @@ var PRECACHE_ASSETS = [
     './src/core/logic/DocumentProjection.js',
     './src/core/logic/ShootSchedule.js',
     './src/core/logic/SavedDocs.js',
+    './src/core/logic/ProductionMoney.js',
     './src/data/document-field-map.json',
 
     /* --- Event routing & AI bridge --- */
