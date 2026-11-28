@@ -4737,9 +4737,23 @@
            stored keys cannot be read, or they disagree, Fix Bugs stops: it never goes on with an empty or partial list. */
         Promise.all([mBT.data.getList(), localforage.keys()]).then(function (res) {
             var names = (res[0] || []).map(function (x) { return typeof x === 'string' ? x : (x && (x.name || x.projectName)); });
-            var list = Backup.keysFromNames(names);
+            var listed = Backup.keysFromNames(names);
             var stored = Backup.budgetKeys(res[1] || []);
-            if (!list.length && stored.length) throw new Error('The budget list came back empty but ' + stored.length + ' stored budget(s) exist.');
+            if (!listed.length && stored.length) throw new Error('The budget list came back empty but ' + stored.length + ' stored budget(s) exist.');
+            /* The app's project list hides some names (for example one ending in rates). Every stored or legacy key is a candidate, and every
+               candidate that holds a budget is loaded the way the app loads it, so the file cannot silently omit a budget the list hides. */
+            var cand = {}; listed.concat(stored, Backup.budgetKeys(Object.keys(localStorage))).forEach(function (k) { cand[k] = true; });
+            return Promise.all(Object.keys(cand).map(function (k) {
+                return mBT.data.storage.load(k).then(function (d) {
+                    return (listed.indexOf(k) !== -1 || (window.mBTBudgetSafety && mBTBudgetSafety.budgetLike(d))) ? k : null;
+                }, function (err) {
+                    /* A listed budget that cannot be read stops Fix Bugs. An unlisted key that cannot be read as a budget is a stored setting (for example the currency), not a budget. */
+                    if (listed.indexOf(k) !== -1) throw err;
+                    return null;
+                });
+            }));
+        }).then(function (keys) {
+            var list = keys.filter(Boolean).sort();
             mBTME.confirm('Fix Bugs + Refresh', Backup.confirmText({ budgetCount: list.length, signedIn: signedIn }), function () {
                 _fixBugsBackupThenRun(list);
             });
