@@ -996,7 +996,7 @@
                             '<div class="settings-card settings-card-group overflow-hidden">' +
                                 '<label class="settings-format-cell">' +
                                     '<span class="text-[8px] leading-4 font-black uppercase tracking-widest settings-text-muted">Company name</span>' +
-                                    '<input type="text" id="companyNameInput" value="' + esc(budget.company || '') + '" placeholder="Independent" onchange="budget.company = this.value; saveBudget(); if (typeof render === \'function\') render();" class="' + _fieldCls + '">' +
+                                    '<input type="text" id="companyNameInput" value="' + esc(budget.company === 'Independent' ? '' : (budget.company || '')) + '" placeholder="Production company" onchange="budget.company = this.value; saveBudget(); if (typeof render === \'function\') render();" class="' + _fieldCls + '">' +
                                 '</label>' +
                             '</div>' +
                         '</section>' +

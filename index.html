@@ -286,6 +286,7 @@
         }());
     </script>
     <script src="./src/core/logic/BudgetSafety.js"></script>
+    <script src="./src/core/logic/BlueprintFacts.js"></script>
     <script src="./src/core/ui.settings.js"></script>
     <script src="./src/core/finance.engine.js"></script>
     <script src="./src/core/services/Security.js"></script>
@@ -1834,14 +1835,14 @@
                 });
                 var name = (customName || (projectData.projectName + ' (Blueprint)')).trim();
                 return self.load().then(function (registry) {
-                    registry[name] = {
+                    registry[name] = Object.assign({
                         schema_version: self.SCHEMA_VERSION,
                         label: name,
                         desc: customDesc || 'Saved from "' + projectData.projectName + '"',
                         icon: 'file',
                         structure: structure,
                         saved_at: new Date().toISOString()
-                    };
+                    }, mBTBlueprintFacts.blueprintMeta(projectData));
                     return self._save(registry);
                 }).then(function () { return name; });
             },
@@ -2558,7 +2559,7 @@
                     self._applyDayQtyFromShootDays(sections, _wizDaysVal);
                     var newBudget = {
                         projectName: uniqueName,
-                        company: 'Independent',
+                        company: '',
                         startDate: _wizDateVal || new Date().toISOString().split('T')[0],
                         sections: sections,
                         grandTotal: 0,
@@ -6848,12 +6849,13 @@
                 var label = t.label || key;
                 var icon = (t.icon && mBTAssets[t.icon]) ? mBTAssets[t.icon] : mBTAssets.file;
                 var desc = t.desc || (Array.isArray(t.structure) ? t.structure.length + ' Sections' : 'Custom Blueprint');
+                var factsText = mBTBlueprintFacts.pickerFacts(t).map(function (x) { return mBTBudgetSafety.esc(x); }).join(' \u00b7 ');
                 var safeKey = mBTBudgetSafety.esc(JSON.stringify(key));
                 return '<div class="group relative flex flex-row sm:flex-col items-center sm:items-stretch p-3 sm:p-4 bg-white border border-slate-100 rounded-xl hover:border-indigo-400 hover:shadow-md transition-all duration-150">' +
                     '<button onclick="mBT.data.newProject(false,' + safeKey + ',(document.getElementById(\'mbt-inject-rates\')||{checked:true}).checked);"' +
                     ' class="text-left flex-1 min-w-0 sm:flex-none">' +
                     '<div class="text-[10px] font-black uppercase tracking-widest text-slate-700 truncate group-hover:text-indigo-600 transition-colors leading-tight">' + mBTBudgetSafety.esc(label) + '</div>' +
-                    '<div class="text-[8px] text-slate-400 font-bold truncate mt-0.5">' + mBTBudgetSafety.esc(desc) + '</div></button>' +
+                    '<div class="text-[8px] text-slate-400 font-bold truncate mt-0.5">' + mBTBudgetSafety.esc(desc) + '</div>' + (factsText ? '<div class="text-[8px] text-slate-400 font-bold truncate mt-0.5">' + factsText + '</div>' : '') + '</button>' +
                     '<div class="absolute top-2 right-2 hidden group-hover:flex gap-1">' +
                     '<button onclick="event.stopPropagation(); mBT_renameBlueprint(' + safeKey + ');" title="Rename"' +
                     ' class="w-5 h-5 bg-white rounded shadow text-slate-400 hover:text-blue-500 flex items-center justify-center text-[9px]">' + mBTAssets.edit + '</button>' +

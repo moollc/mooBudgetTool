@@ -2235,21 +2235,27 @@ if (dom === document && window.shadowRoot) dom = window.shadowRoot;
     });
     if (select.querySelector('option[value="' + current + '"]')) select.value = current;
   }
+  var exportResultsListened = false;
+  function listenForExportResults() {
+    if (exportResultsListened || !pub || !pub.io || typeof pub.io.onExportResult !== 'function') return;
+    exportResultsListened = true;
+    pub.io.onExportResult(function (ok, detail) {
+      var line = dom.getElementById('export-progress');
+      if (line) line.textContent = ok ? 'Saved ' + detail : 'Export failed. ' + detail;
+    });
+  }
   /* Yield before synchronous generation so progress paints for every export format. */
   dom.addEventListener('click', function (e) {
     var btn = e.target.closest('button');
     if (!btn || !/^btn-(pdf|pdf-jspdf|share|storyboard-jpeg|storyboard-share-jpeg|xlsx|csv|html|print|package|all-financial)$/.test(btn.id) || btn._exportDispatch) return;
     e.preventDefault(); e.stopImmediatePropagation();
     var status = dom.getElementById('export-progress');
+    listenForExportResults();
     status.textContent = 'Preparing ' + btn.textContent.trim() + '...';
     requestAnimationFrame(function () { setTimeout(function () {
       btn._exportDispatch = true;
       try { btn.click(); } finally { btn._exportDispatch = false; }
-      function ended() {
-        if (btn.disabled) { setTimeout(ended, 100); return; }
-        status.textContent = 'Export processing ended. Check the result or any error message.';
-      }
-      setTimeout(ended, 300);
+      if (/^btn-(print|share)$/.test(btn.id)) status.textContent = '';
     }, 0); });
   }, true);
   function getExportOpts() {
@@ -2780,7 +2786,7 @@ if (dom === document && window.shadowRoot) dom = window.shadowRoot;
     if (!d || typeof d !== 'object') return d;
     var tmpl = pub && pub.templates && pub.templates.interviewQuestions;
     var defaults = tmpl && typeof tmpl.getDefaultData === 'function' ? tmpl.getDefaultData(budget || {}) : {};
-    var defaultDur = (tmpl && tmpl._defaultDurationLine) || defaults.durationLine || 'About 20 minutes for Collett, about 10 minutes for others.';
+    var defaultDur = (tmpl && tmpl._defaultDurationLine) || defaults.durationLine || '';
     if (d.durationLine === undefined) {
       d.durationLine = (Array.isArray(d.howWeFilm) && d.howWeFilm[6]) ? d.howWeFilm[6] : defaultDur;
     }

@@ -1359,7 +1359,7 @@ window.mBTRouter = (function () {
                         return it;
                     });
             });
-            lbSanitized.company                = lbSanitized.company                || 'Independent';
+            lbSanitized.company                = lbSanitized.company                || '';
             lbSanitized.startDate              = lbSanitized.startDate              || new Date().toISOString().split('T')[0];
             lbSanitized.contingencyPercentage  = Number(lbSanitized.contingencyPercentage)  || 10;
             lbSanitized.salesTaxPercentage     = Number(lbSanitized.salesTaxPercentage)     || 0;

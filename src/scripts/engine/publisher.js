@@ -60,6 +60,34 @@
     function slugify(str) {
         return String(str || 'budget').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/(^_|_$)/g, '');
     }
+    /* Export file names: a -01, -02 version per document per local day, kept in localStorage under the mbt_ key family
+       the backup reminder uses (one JSON map). If storage is blocked the counter still advances for this session. */
+    var EXPORT_VERSIONS_KEY = 'mbt_export_versions';
+    var exportMemory = {};
+    var exportListeners = [];
+    function localDayKey(date) { return date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) + '-' + ('0' + date.getDate()).slice(-2); }
+    function nextExportVersion(base) {
+        var day = localDayKey(new Date());
+        var key = day + '|' + base;
+        var map = {};
+        try { var parsed = JSON.parse(localStorage.getItem(EXPORT_VERSIONS_KEY) || 'null'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) map = parsed; } catch (e) { map = {}; }
+        Object.keys(map).forEach(function (k) { if (k.split('|')[0] !== day) delete map[k]; });
+        var n = Math.max(map[key] || 0, exportMemory[key] || 0) + 1;
+        map[key] = n; exportMemory[key] = n;
+        try { localStorage.setItem(EXPORT_VERSIONS_KEY, JSON.stringify(map)); } catch (e) { /* blocked: the session counter above still advances */ }
+        return n;
+    }
+    function versionedName(base, ext) { var n = nextExportVersion(base); return base + '-' + (n < 10 ? '0' : '') + n + ext; }
+    function noteSaved(name) { exportListeners.slice().forEach(function (fn) { try { fn(true, name); } catch (e) { /* a listener must not break an export */ } }); }
+    function noteFailed(reason) { exportListeners.slice().forEach(function (fn) { try { fn(false, reason || 'unknown error'); } catch (e) { /* ignore */ } }); }
+    /* One company name for every document: the project company, then the settings company. The old default
+       the old default name the new-budget wizard used to write is not a name, so it prints as blank. */
+    function companyName(budget) {
+        var candidates = [budget && budget.projectCompany, budget && budget.company];
+        for (var i = 0; i < candidates.length; i++) { var t = paperTextOf(candidates[i]); if (t && t !== 'Independent') return t; }
+        return '';
+    }
+    function paperTextOf(v) { if (v == null) return ''; if (typeof v === 'object') return paperTextOf(v.name || v.label || ''); return String(v).trim(); }
     function documentValue(value) {
         return value == null || value === '' ? 'Not provided' : String(value);
     }
@@ -82,7 +110,7 @@
             '<br><small>Missing exchange rate. This source is left out of totals in the budget currency.</small>';
     }
     function reportCompany(budget) {
-        return paperBrand((budget && (budget.projectCompany || budget.company)) || '');
+        return paperBrand(companyName(budget));
     }
     function typedReportDate(budget, field) {
         if (!budget || !field || budget[field] == null || budget[field] === '') return '';
@@ -598,6 +626,7 @@
 
     window.mBTPublisher = {
         financialSummary: financialSummary,
+        companyName: companyName,
         config: {
             pdf: { margin: 0.2, image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2, useCORS: true }, jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' } }
         },
@@ -636,7 +665,7 @@
                 var f = function (v) { return fmtCurrency(v || 0, currency); };
                 var lines = [];
                 lines.push((b.projectName || 'Untitled Production').toUpperCase() + ' — BUDGET SUMMARY');
-                lines.push('Company: ' + (b.company || 'Independent'));
+                if (companyName(b)) lines.push('Company: ' + companyName(b));
                 if (b.startDate) lines.push('Start: ' + b.startDate + (b.productionDays ? ' | Shoot days: ' + b.productionDays : ''));
                 lines.push('Currency: ' + currency);
                 lines.push('');
@@ -654,6 +683,10 @@
 
         /* --- 2. IO & File Systems (The "Hard Drive" Layer) --- */
         io: {
+            versionedName: function (base, ext) { return versionedName(base, ext); },
+            noteSaved: function (name) { noteSaved(name); },
+            noteFailed: function (reason) { noteFailed(reason); },
+            onExportResult: function (fn) { exportListeners.push(fn); return function () { exportListeners = exportListeners.filter(function (x) { return x !== fn; }); }; },
             forceDownload: function (blob, filename) {
                 var a = document.createElement('a');
                 a.href = URL.createObjectURL(blob);
@@ -662,6 +695,7 @@
                 a.click();
                 document.body.removeChild(a);
                 URL.revokeObjectURL(a.href);
+                noteSaved(filename);
             },
 
             withProgress: function (task) {
@@ -669,14 +703,25 @@
                 notice.className = 'mbt-export-progress'; notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
                 notice.style.cssText = 'position:fixed;bottom:16px;left:16px;right:16px;z-index:300;padding:12px;background:#fff;color:#334155;border:1px solid #cbd5e1;border-radius:12px;pointer-events:none;';
                 notice.textContent = 'Preparing export...'; document.body.appendChild(notice);
+                var saved = [];
+                var listener = function (ok, detail) { if (ok) saved.push(detail); };
+                exportListeners.push(listener);
+                function stopListening() { exportListeners = exportListeners.filter(function (x) { return x !== listener; }); }
                 function finish(text) { notice.textContent = text; setTimeout(function () { if (notice.parentNode) notice.parentNode.removeChild(notice); }, 4000); }
                 return new Promise(function (resolve) { requestAnimationFrame(function () { setTimeout(resolve, 0); }); }).then(task).then(function (value) {
-                    finish('Export processing ended. Check the result or any error message.'); return value;
-                }, function (err) { finish('Export failed. ' + err.message); return { status: 'error', message: err.message }; });
+                    stopListening();
+                    finish(saved.length ? 'Saved ' + saved.join(', ') : 'No file was saved.');
+                    return value;
+                }, function (err) {
+                    stopListening();
+                    var reason = (err && err.message) || 'unknown error';
+                    finish('Export failed. ' + reason);
+                    return { status: 'error', message: reason };
+                });
             },
             saveMoo: function (budgetData) {
                 var blob = new Blob([JSON.stringify(budgetData, null, 2)], { type: 'application/json' });
-                this.forceDownload(blob, slugify(budgetData.projectName) + '.moo');
+                this.forceDownload(blob, versionedName(slugify(budgetData.projectName), '.moo'));
             },
 
             saveTemplate: function (templateData) {
@@ -728,7 +773,7 @@
                 return Promise.all(assetPromises).then(function () {
                     return zip.generateAsync({ type: 'blob' });
                 }).then(function (content) {
-                    window.mBTPublisher.io.forceDownload(content, cleanName + '.moo');
+                    window.mBTPublisher.io.forceDownload(content, versionedName(cleanName, '.moo'));
                 }).catch(function (e) {
                     console.error('Bundle Error:', e);
                     notify('Export Error', 'Failed to generate bundle.');
@@ -767,7 +812,7 @@
                 doc.text((budgetData.projectName || 'Untitled Production').toUpperCase(), 105, 15, { align: 'center' });
                 doc.setFontSize(10);
                 doc.setFont('helvetica', 'normal');
-                doc.text((budgetData.company || 'Independent') + ' | Date: ' + new Date().toLocaleDateString(), 105, 22, { align: 'center' });
+                doc.text([companyName(budgetData), 'Date: ' + new Date().toLocaleDateString()].filter(Boolean).join(' | '), 105, 22, { align: 'center' });
 
                 var summaryData = financialSummary(budgetData).map(function (row) {
                     if (row[0] === 'Grand Total') return [
@@ -852,7 +897,7 @@
 
                 /* 5. Generate & download zip */
                 return zip.generateAsync({ type: 'blob' }).then(function (zipBlob) {
-                    io.forceDownload(zipBlob, 'Production_Package_' + cleanName + '.zip');
+                    io.forceDownload(zipBlob, versionedName('Production_Package_' + cleanName, '.zip'));
                 }).catch(function (e) {
                     console.error('[mBTPublisher] Wrap export error:', e);
                     notify('Export Error', 'Failed to generate Production Package.');
@@ -1118,7 +1163,7 @@
                     '</div>\n</body>\n</html>';
 
                 var blob = new Blob([html], { type: 'text/html' });
-                window.mBTPublisher.io.forceDownload(blob, slugify(title) + '_Digital.html');
+                window.mBTPublisher.io.forceDownload(blob, versionedName(slugify(title) + '_Digital', '.html'));
             },
 
             /* Professional Budget PDF via jsPDF + autoTable */
@@ -1143,7 +1188,7 @@
 
                 doc.setFontSize(10);
                 doc.setFont('helvetica', 'normal');
-                doc.text((budgetData.company || 'Independent') + ' | Date: ' + new Date().toLocaleDateString(), 105, 22, { align: 'center' });
+                doc.text([companyName(budgetData), 'Date: ' + new Date().toLocaleDateString()].filter(Boolean).join(' | '), 105, 22, { align: 'center' });
 
                 var summaryData = financialSummary(budgetData).map(function (row) {
                     if (row[0] === 'Grand Total') return [
@@ -1278,8 +1323,9 @@
                     }
                 });
 
-                var filename = slugify(budgetData.projectName) + '.pdf';
+                var filename = versionedName(slugify(budgetData.projectName), '.pdf');
                 doc.save(filename);
+                noteSaved(filename);
             },
 
             /* Champion Call Sheet — returns HTML string for rendering in a modal or iframe.
@@ -1381,7 +1427,7 @@
                 var wsData = [];
 
                 wsData.push(['PROJECT', budgetData.projectName]);
-                wsData.push(['COMPANY', budgetData.company]);
+                wsData.push(['COMPANY', companyName(budgetData)]);
                 wsData.push(['DATE', new Date().toLocaleDateString()]);
                 wsData.push([]);
 
@@ -1413,7 +1459,9 @@
                 var ws = XLSX.utils.aoa_to_sheet(wsData);
                 ws['!cols'] = [{ wch: 15 }, { wch: 40 }, { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 12 }];
                 XLSX.utils.book_append_sheet(wb, ws, 'Budget');
-                XLSX.writeFile(wb, slugify(budgetData.projectName) + '.xlsx');
+                var xlsxName = versionedName(slugify(budgetData.projectName), '.xlsx');
+                XLSX.writeFile(wb, xlsxName);
+                noteSaved(xlsxName);
             }
         },
 
@@ -2552,7 +2600,7 @@
                     var dayOf = (prodDays > 0 && shootDayNum > 0) ? ('Day ' + shootDayNum + ' of ' + prodDays) : '';
 
                     /* Production office: ignore "Independent" default */
-                    var rawOffice = String(b.productionOffice || b.projectCompany || b.company || '').trim();
+                    var rawOffice = String(b.productionOffice || companyName(b)).trim();
                     var productionOffice = rawOffice.toLowerCase() === 'independent' ? '' : rawOffice;
 
                     /* Default field checklists with unticked boxes */
@@ -3642,7 +3690,7 @@
                         seedRateType = mapUnitToRateType(seedItem.unit);
                     }
                     return {
-                        productionTitle: b.projectName || '', productionCompany: '',
+                        productionTitle: b.projectName || '', productionCompany: companyName(b),
                         startDate: '', endDate: '', guaranteedDays: '',
                         employeeName: seedName, employeeAddress: seedAddress, employeePhone: seedPhone, employeeEmail: seedEmail,
                         role: seedRole, department: seedDept, supervisor: '',
@@ -3969,7 +4017,7 @@
                     var party = paperworkParty(b, options, true);
                     return {
                         productionTitle: b.projectName || '',
-                        productionCompany: paperBrand(b.projectCompany || b.company || ''),
+                        productionCompany: paperBrand(companyName(b)),
                         producerName: party.producer,
                         granteeLine: paperReleaseGrantee(b, options),
                         performerLegalName: performerLegalName, performerStageName: '', performerAddress: performerAddress, performerPhone: performerPhone,
@@ -4172,7 +4220,7 @@
 
                     var party = paperworkParty(b, options, true);
                     return {
-                        productionTitle: b.projectName || '', productionCompany: paperBrand(b.projectCompany || b.company || ''),
+                        productionTitle: b.projectName || '', productionCompany: paperBrand(companyName(b)),
                         producerName: party.producer,
                         granteeLine: paperReleaseGrantee(b, options),
                         ownerName: '', ownerAddress: '', ownerPhone: '', ownerEmail: '',
@@ -4268,7 +4316,7 @@
                         });
                     });
                     return {
-                        productionTitle: b.projectName || '', productionCompany: '',
+                        productionTitle: b.projectName || '', productionCompany: companyName(b),
                         producerName: producer,
                         ownerName: '', ownerRole: '', ownerPhone: '', ownerEmail: '',
                         startDate: '', endDate: '', totalDays: '',
@@ -4485,7 +4533,7 @@
                         producer: '',
                         writer: '',
                         dp: '',
-                        productionCompany: '',
+                        productionCompany: companyName(b),
                         contactName: '',
                         contactEmail: '',
                         contactPhone: '',
@@ -5072,7 +5120,7 @@
                 getDefaultData: function (budget) {
                     return {
                         projectTitle: (budget && budget.projectName) || '',
-                        productionCompany: (budget && (budget.company || budget.projectCompany)) || '',
+                        productionCompany: companyName(budget),
                         productionStage: '',
                         genre: '', format: '', runtime: '', logline: '', synopsis: '',
                         director: '', producer: '', keyTalent: '',
@@ -5197,7 +5245,7 @@
                     var b = budget || {};
                     var grantee = paperReleaseGrantee(b, options);
                     return {
-                        productionTitle: b.projectName || '', productionCompany: paperBrand(b.projectCompany || b.company || ''),
+                        productionTitle: b.projectName || '', productionCompany: paperBrand(companyName(b)),
                         date: new Date().toISOString().split('T')[0],
                         releasorName: '', releasorAddress: '', releasorPhone: '',
                         shootLocation: b.projectLocation || '', sceneDescription: '',
@@ -5256,7 +5304,7 @@
                 getDefaultData: function (budget) {
                     var b = budget || {};
                     return {
-                        productionTitle: b.projectName || '', productionCompany: b.projectCompany || b.company || '',
+                        productionTitle: b.projectName || '', productionCompany: companyName(b),
                         vendorName: '', vendorAddress: '', vendorPhone: '', vendorEmail: '',
                         invoiceNumber: '', invoiceDate: new Date().toISOString().split('T')[0], dueDate: '',
                         poReference: '',
@@ -5339,7 +5387,7 @@
                 getDefaultData: function (budget) {
                     var b = budget || {};
                     return {
-                        productionTitle: b.projectName || '', productionCompany: b.projectCompany || b.company || '',
+                        productionTitle: b.projectName || '', productionCompany: companyName(b),
                         incidentDate: new Date().toISOString().split('T')[0], incidentTime: '',
                         location: b.projectLocation || '',
                         reportedBy: '', reportedByRole: '',
@@ -5419,7 +5467,7 @@
                 getDefaultData: function (budget) {
                     var b = budget || {};
                     return {
-                        productionTitle: b.projectName || '', productionCompany: b.projectCompany || b.company || '',
+                        productionTitle: b.projectName || '', productionCompany: companyName(b),
                         productionCompanyAddress: '',
                         effectiveDate: b.startDate || new Date().toISOString().split('T')[0], expirationDate: '',
                         recipientName: '', recipientTitle: '', recipientAddress: '',
@@ -5526,7 +5574,7 @@
                     }
 
                     return {
-                        productionTitle: b.projectName || '', productionCompany: b.projectCompany || b.company || '',
+                        productionTitle: b.projectName || '', productionCompany: companyName(b),
                         wrapDate: new Date().toISOString().split('T')[0],
                         totalShootDays: '', scheduledDays: scheduledDays,
                         budgetedTotal: (b.grandTotal || 0).toFixed(2),
@@ -5674,7 +5722,7 @@
                     return {
                         committedNote: weekly.committedNote,
                         productionTitle: b.projectName || '',
-                        productionCompany: (b.company || b.projectCompany) || '',
+                        productionCompany: companyName(b),
                         reportDate: today,
                         periodStart: weekAgo,
                         periodEnd: today,
@@ -5955,8 +6003,9 @@
                         doc.text('Approved by: ' + d.approvedBy, margin, postY + 8);
                     }
 
-                    var fname = slugify(b.projectName || 'production') + '_weekly_cost_report.pdf';
+                    var fname = versionedName(slugify(b.projectName || 'production') + '_weekly_cost_report', '.pdf');
                     doc.save(fname);
+                    noteSaved(fname);
                 }
             },
 
@@ -6156,8 +6205,7 @@
                             vouchers.push({ source: 'pettyCashReceipt', floatId: fl.id || '', receiptId: r.id || '', contactId: c && c.id != null ? String(c.id) : '', payee: rPayee, purpose: rPurpose, total: paperAmount(r.amount, r.currency || fl.currency || currency), date: r.date || '', deposit: null, currency: r.currency || fl.currency || currency, paidMethod: paid.paidMethod, paidRef: paid.paidRef, items: [] });
                         });
                     });
-                    var company = paperBrand(paperFirst(b.projectCompany, b.company));
-                    if (company.toLowerCase() === 'independent') company = '';
+                    var company = paperBrand(companyName(b));
                     return {
                         projectName: b.workingTitle || b.projectName || '',
                         projectLocation: b.projectLocation || '',
@@ -6358,7 +6406,7 @@
                 description: 'Interviewer sheet, not a script: header from the budget and contacts, consent and filming notes, repeatable question groups and who-else prompts.',
                 formats: ['pdf', 'html', 'print'],
                 hasEditor: true,
-                _defaultDurationLine: 'About 20 minutes for Collett, about 10 minutes for others.',
+                _defaultDurationLine: '',
                 _howWeFilm: function (durationLine) {
                     var line = durationLine === undefined ? this._defaultDurationLine : paperText(durationLine);
                     return [
@@ -6374,9 +6422,10 @@
                 },
                 /** Reference example content (Dolphin Head LFMC). Editorial; loaded on request, never by default. */
                 referenceExample: function () {
+                    var refDuration = 'About 20 minutes for Collett, about 10 minutes for others.';
                     return {
-                        durationLine: this._defaultDurationLine,
-                        howWeFilm: this._howWeFilm(this._defaultDurationLine),
+                        durationLine: refDuration,
+                        howWeFilm: this._howWeFilm(refDuration),
                         questionGroups: [
                             { heading: 'About you and the committee.', questions: ['Please tell me your name, your community and your role with the Dolphin Head LFMC.', 'How long have you been part of the committee and how did you get involved?'] },
                             { heading: 'The forest and this place.', questions: ['What makes Dolphin Head important to Jamaica\'s biodiversity?', 'What does this forest mean to you and your community?'] },
@@ -6410,7 +6459,7 @@
                     var durName = paperFirst(ed.durationName, opts.durationName);
                     var durationLine = ed.durationLine !== undefined ? paperText(ed.durationLine)
                         : opts.durationLine !== undefined ? paperText(opts.durationLine)
-                        : durName ? ('About 20 minutes for ' + durName + ', about 10 minutes for others.')
+                        : durName ? ('About ' + PAPER_BLANK + ' minutes for ' + durName + ', about ' + PAPER_BLANK + ' minutes for others.')
                         : this._defaultDurationLine;
                     var d = {
                         intervieweeName: name,
@@ -6499,7 +6548,7 @@
                         '<h2 class="pp-h2">How we will film this</h2><ul class="pp-ul">' + bullets.map(function (t) { return '<li>' + paperWriteIn(t) + '</li>'; }).join('') + '</ul>' +
                         '<h2 class="pp-h2">Questions</h2>' + qHtml +
                         '<h2 class="pp-h2">Who else we would like to speak with</h2>' +
-                        '<p class="pp-p">If you can, please add names. We would like a short conversation (about 10 minutes) with:</p>' + whoHtml +
+                        '<p class="pp-p">If you can, please add names. We would like a short conversation (about ' + paperWriteIn('') + ' minutes) with:</p>' + whoHtml +
                         (footerText ? '<div class="pp-footer">' + paperEsc(footerText) + '</div>' : '') +
                         '</div>';
                     return engine._wrapHtml(paperBrand((d.projectName || b.projectName || 'Production') + ' - Interview Question Sheet'), body, PAPER_CSS);
@@ -6712,7 +6761,7 @@
                     : (function () { try { return localStorage.getItem('mbt_easy_on_the_ink') === '1'; } catch (e) { return false; } })();
                 var brand = opts.brand || {};
                 var projectName = esc((budgetData && budgetData.projectName) || 'Untitled Production');
-                var company = esc(paperBrand(brand.name || (budgetData && budgetData.company) || ''));
+                var company = esc(paperBrand(brand.name || companyName(budgetData)));
                 var dateStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
                 var watermark = opts.watermark || '';
 
@@ -6888,7 +6937,7 @@
                             if (data[i + 3] && (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245)) { visible = true; break; }
                         }
                         if (!visible) throw new Error('PDF image is blank. Use Print and Save as PDF instead.');
-                        return mode === 'blob' ? worker.outputPdf('blob') : worker.save();
+                        return mode === 'blob' ? worker.outputPdf('blob') : worker.save().then(function () { noteSaved(opts.filename); });
                     });
                 } catch (err) { restore(); self._unmountExportContainer(container); return Promise.reject(err); }
                 return p.then(function (result) {
@@ -6914,7 +6963,7 @@
                 var self = this;
                 var opts = options || {};
                 var projectName = (budgetData && budgetData.projectName) || 'Package';
-                var fname = slugify(projectName) + '_package.pdf';
+                var fname = versionedName(slugify(projectName) + '_package', '.pdf');
 
                 /* Render each template and extract its style+body */
                 var parts = templateIds.map(function (id) {
@@ -6946,12 +6995,13 @@
                 var self = this;
                 function exportNow() {
                     var html = self.render(templateId, budgetData, options);
-                    var fname = slugify((budgetData && budgetData.projectName) || templateId) + '_' + templateId + '.pdf';
+                    var fname = versionedName(slugify((budgetData && budgetData.projectName) || templateId) + '_' + templateId, '.pdf');
                     var parts = self._extractHtmlParts(html);
                     var container = self._mountExportContainer(parts.css, parts.body);
                     return self._runHtml2pdf(container, self._html2pdfOptions(fname, container), 'save')
                         .catch(function (err) {
                             notify('PDF Error', 'Export failed. Try Print instead.');
+                            noteFailed(err && err.message);
                             console.error('[mBTPublisher toPdf]', err);
                             throw err;
                         });
