@@ -262,9 +262,13 @@
     if (live.length) invoiced = isInt(live[live.length - 1].totalCents) ? live[live.length - 1].totalCents : 0;
     else { try { invoiced = buildInvoice(JSON.parse(JSON.stringify(budget))).totalCents; } catch (e) { return fail('this budget cannot be invoiced yet: ' + e.message); } }
     var paidSum = paid.reduce(function (s, p) { return s + p.amountCents; }, 0);
-    if (!isInt(obj.outstandingCents) || obj.outstandingCents !== Math.max(0, invoiced - paidSum)) return fail('outstanding does not equal the invoiced total minus the paid amounts');
-    return { ok: true, value: { format: 'invoicer-paid', version: 1, budgetRef: obj.budgetRef, asOf: obj.asOf, currency: obj.currency,
-      paid: paid.map(function (p) { return { receipt: p.receipt.trim(), date: p.date, amountCents: p.amountCents, kind: p.kind }; }), outstandingCents: obj.outstandingCents } };
+    /* Additive field of invoicer-paid version 1: the exported invoice's CURRENT total in Invoicer, which differs from the budget's invoice after an edit there. */
+    var hasInvoiced = obj.invoicedCents !== undefined;
+    if (hasInvoiced && (!isInt(obj.invoicedCents) || obj.invoicedCents < 0)) return fail('invoicedCents must be a whole number of cents, zero or more');
+    var basis = hasInvoiced ? obj.invoicedCents : invoiced;
+    if (!isInt(obj.outstandingCents) || obj.outstandingCents !== Math.max(0, basis - paidSum)) return fail('outstanding does not equal the invoiced total minus the paid amounts');
+    return { ok: true, invoiceChanged: hasInvoiced && obj.invoicedCents !== invoiced, value: { format: 'invoicer-paid', version: 1, budgetRef: obj.budgetRef, asOf: obj.asOf, currency: obj.currency,
+      paid: paid.map(function (p) { return { receipt: p.receipt.trim(), date: p.date, amountCents: p.amountCents, kind: p.kind }; }), outstandingCents: obj.outstandingCents, invoicedCents: hasInvoiced ? obj.invoicedCents : invoiced } };
   }
 
   var api = { toCents: toCents, fromCents: fromCents, newBudgetRef: newBudgetRef, ensureMoney: ensureMoney, afterDuplicate: afterDuplicate,
