@@ -2658,6 +2658,7 @@
                 copy._historyBudgetId = mBTBatch2.uuid();
                 /* A copy must not stay wired to the original's shared cloud project: its edits would be submitted against that project. */
                 delete copy.collab_project_id;
+                window._mBTActiveCollabProjectId = null; /* the save would otherwise put the open shared project's id back on the copy */
                 /* A duplicate is a different job: new money reference, no invoices or payments. */
                 if (window.mBTMoney && typeof mBTMoney.afterDuplicate === 'function') mBTMoney.afterDuplicate(copy);
                 if (copy.exchangeRateState) {
@@ -4732,25 +4733,31 @@
     function hardResetApp() {
         var Backup = window.mBTFixBugsBackup;
         var signedIn = !!(window.mBTCollab && typeof mBTCollab.getSession === 'function' && mBTCollab.getSession());
-        /* The backup covers the app's own project list (storage, OPFS and the legacy browser keys), not one store. */
-        Promise.resolve().then(function () { return mBT.data.getList(); }).catch(function () { return []; }).then(function (names) {
-            var list = Backup.keysFromNames((names || []).map(function (x) { return typeof x === 'string' ? x : (x && (x.name || x.projectName)); }));
+        /* The backup covers the app's own project list (storage, OPFS and the legacy browser keys), not one store. If the list or the
+           stored keys cannot be read, or they disagree, Fix Bugs stops: it never goes on with an empty or partial list. */
+        Promise.all([mBT.data.getList(), localforage.keys()]).then(function (res) {
+            var names = (res[0] || []).map(function (x) { return typeof x === 'string' ? x : (x && (x.name || x.projectName)); });
+            var list = Backup.keysFromNames(names);
+            var stored = Backup.budgetKeys(res[1] || []);
+            if (!list.length && stored.length) throw new Error('The budget list came back empty but ' + stored.length + ' stored budget(s) exist.');
             mBTME.confirm('Fix Bugs + Refresh', Backup.confirmText({ budgetCount: list.length, signedIn: signedIn }), function () {
                 _fixBugsBackupThenRun(list);
             });
+        }).catch(function (e) {
+            mBTME.alert('Fix Bugs stopped', Backup.failedText('mBT could not read your list of budgets (' + (e && e.message ? e.message : 'unknown error') + ').'));
         });
     }
 
     function _fixBugsBackupThenRun(bKeys) {
         var Backup = window.mBTFixBugsBackup;
         var fileName = Backup.backupFileName(Date.now());
-        var isBudget = function (d) { return !!(window.mBTBudgetSafety && mBTBudgetSafety.budgetLike(d)); };
+        var isBudget = Backup.restorableBudget;
         window._buildExportJson(true, true).then(function (json) {
             /* Every project the app lists is loaded the way the app itself loads it and written into the package, so a budget
                that lives in OPFS or the legacy browser keys, or whose newest copy is not in the first store, is still in the file. */
-            var snap = JSON.parse(json); snap.localforage = snap.localforage || {};
+            var snap = JSON.parse(json); snap.localforage = {}; /* only the listed budgets, so the file restores cleanly */
             return Promise.all(bKeys.map(function (k) {
-                return mBT.data.storage.load(k).then(function (d) { if (isBudget(d)) snap.localforage[k] = d; });
+                return mBT.data.storage.load(k).then(function (d) { if (isBudget(d, k)) snap.localforage[k] = d; });
             })).then(function () { return JSON.stringify(snap, null, 2); });
         }).then(function (json) {
             var check = Backup.verifyBackup(json, bKeys, isBudget);

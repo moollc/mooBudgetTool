@@ -118,8 +118,10 @@
         var mult = parseFloat(item.multiplier); if (!isFinite(mult)) mult = 1;
         var disc = parseFloat(item.discountPercent) || 0;
         var total = typeof item.total === 'number' && isFinite(item.total) ? item.total : qty * rate * mult * (1 - disc / 100);
+        var amountC = toCents(total);
+        if (!(qty > 0)) { if (amountC === 0) return; qty = 1; } /* a zero quantity placeholder carries no money and is not invoiced */
         lines.push({ section: sectionName, name: String(item.description || item.name || 'Item'), quantity: qty,
-          rateCents: toCents(rate), amountCents: toCents(total) });
+          rateCents: toCents(rate), amountCents: amountC });
       });
     });
     if (!lines.length) throw new Error('no budget lines to invoice');

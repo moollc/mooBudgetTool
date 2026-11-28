@@ -41,10 +41,19 @@
     return String(text).length;
   }
 
-  function looksLikeBudget(v) { return !!(v && typeof v === 'object' && !Array.isArray(v) && v.sections && typeof v.sections === 'object'); }
+  /* The same test native restore applies (index.html near line 2770): a budget the restore would refuse is not a usable backup. */
+  function restorableBudget(v, key) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    if (!v.sections || typeof v.sections !== 'object' || Array.isArray(v.sections)) return false;
+    if (typeof key === 'string' && key.indexOf(BUDGET_PREFIX) === 0 && v.projectName !== key.slice(BUDGET_PREFIX.length)) return false;
+    return Object.keys(v.sections).every(function (part) {
+      var sec = v.sections[part];
+      return !!sec && Array.isArray(sec.items) && sec.items.every(function (item) { return !!item && typeof item === 'object' && !Array.isArray(item); });
+    });
+  }
 
   function verifyBackup(json, expectedKeys, isBudget) {
-    var check = typeof isBudget === 'function' ? isBudget : looksLikeBudget;
+    var check = typeof isBudget === 'function' ? isBudget : restorableBudget;
     var expected = expectedKeys || [];
     var bytes = typeof json === 'string' ? byteLength(json) : 0;
     var snap = null;
@@ -53,7 +62,7 @@
       return { ok: false, budgets: 0, bytes: bytes, missing: expected.slice(), reason: 'the backup is not valid JSON' };
     }
     var held = (snap.localforage && typeof snap.localforage === 'object') ? snap.localforage : {};
-    var missing = expected.filter(function (k) { return !check(held[k]); });
+    var missing = expected.filter(function (k) { return !check(held[k], k); });
     var budgets = expected.length - missing.length;
     if (missing.length) {
       return { ok: false, budgets: budgets, bytes: bytes, missing: missing, reason: 'missing or unreadable budgets: ' + missing.join(', ') };
@@ -94,6 +103,7 @@
     backupFileName: backupFileName,
     budgetKeys: budgetKeys,
     keysFromNames: keysFromNames,
+    restorableBudget: restorableBudget,
     verifyBackup: verifyBackup,
     confirmText: confirmText,
     savedQuestionText: savedQuestionText,
