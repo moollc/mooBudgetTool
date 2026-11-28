@@ -77,11 +77,10 @@
       'Your budgets, contacts and account are never deleted.\n\n' +
       'First, mBT downloads a backup file of your budgets' + (n ? ' (' + plural(n, 'budget', 'budgets') + ')' : '') +
       '. It does not include My Blueprints or the Recycle Bin. mBT then asks you to confirm that the file saved. If the backup fails, nothing is changed.\n\n';
-    if (n > 0 && !opts.signedIn) {
+    if (n > 0) {
+      /* mBT cannot know whether a budget has an account copy (a sign in can look active after a sign out), so one honest warning for everyone. */
       text += 'Warning: mBT cannot confirm that ' + plural(n, 'budget is', 'budgets are') + ' saved to an account. ' +
         'The backup file may be your only other copy, so keep it somewhere safe.\n\n';
-    } else if (n > 0 && opts.signedIn) {
-      text += 'You are signed in, but mBT cannot tell which budgets on this device have synced to your account. Treat the backup file as a copy you may need.\n\n';
     }
     return text + 'Continue?';
   }
@@ -91,11 +90,11 @@
     var kb = Math.max(1, Math.round((Number(info.bytes) || 0) / 1024));
     return 'mBT asked your browser to save ' + (info.fileName || 'the backup') + '\n' +
       plural(Number(info.budgets) || 0, 'budget', 'budgets') + ', ' + kb + ' KB.\n\n' +
-      'Check your Downloads folder. Choose Confirm only if you can see the file. If not, choose Cancel and nothing will be changed.';
+      'Look in the folder where your browser saves downloads. Choose Confirm only if you can see the file. If not, choose Cancel and nothing will be changed.';
   }
 
   function failedText(reason) {
-    return 'The backup failed, so nothing was changed. ' + (reason ? String(reason) : 'Try again, or use File > Export to save a copy first.');
+    return 'The backup failed, so nothing was changed. ' + (reason ? String(reason) : 'Try again, or use Export Data Package in the File menu to save a copy first.');
   }
 
   var api = {
