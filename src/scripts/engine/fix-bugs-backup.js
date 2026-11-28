@@ -1,6 +1,6 @@
 'use strict';
 /* Backup before Fix Bugs. Fix Bugs clears the app's stored copy of its own files (service worker and cache) so the user
-   gets the latest version. It never deletes budgets. Before it runs, mBT downloads a backup file with the budgets and contacts
+   gets the latest version. It never deletes budgets. Before it runs, mBT downloads a backup file of the budgets
    (not My Blueprints or the Recycle Bin), checks that every listed budget is inside it, and asks the user to confirm the file saved. These are the pure
    parts of that flow; the page wires them to the download and the dialogs. */
 (function (root) {
@@ -75,7 +75,7 @@
     var n = Number(opts.budgetCount) || 0;
     var text = 'Fix Bugs clears the app\'s stored copy of its own files so you get the latest version, and repairs damaged fields in the open budget. ' +
       'Your budgets, contacts and account are never deleted.\n\n' +
-      'First, mBT downloads a backup file with your budgets and contacts' + (n ? ' (' + plural(n, 'budget', 'budgets') + ')' : '') +
+      'First, mBT downloads a backup file of your budgets' + (n ? ' (' + plural(n, 'budget', 'budgets') + ')' : '') +
       '. It does not include My Blueprints or the Recycle Bin. mBT then asks you to confirm that the file saved. If the backup fails, nothing is changed.\n\n';
     if (n > 0 && !opts.signedIn) {
       text += 'Warning: mBT cannot confirm that ' + plural(n, 'budget is', 'budgets are') + ' saved to an account. ' +
