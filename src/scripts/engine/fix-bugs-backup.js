@@ -78,7 +78,7 @@
       'First, mBT downloads a backup file of everything stored on this device' + (n ? ' (' + plural(n, 'budget', 'budgets') + ')' : '') +
       ' and asks you to confirm that it saved. If the backup fails, nothing is changed.\n\n';
     if (n > 0 && !opts.signedIn) {
-      text += 'Warning: ' + plural(n, 'budget is', 'budgets are') + ' not saved to an account from this browser. ' +
+      text += 'Warning: mBT cannot confirm that ' + plural(n, 'budget is', 'budgets are') + ' saved to an account. ' +
         'The backup file may be your only other copy, so keep it somewhere safe.\n\n';
     } else if (n > 0 && opts.signedIn) {
       text += 'You are signed in, but mBT cannot tell which budgets on this device have synced to your account. Treat the backup file as a copy you may need.\n\n';
