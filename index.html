@@ -2656,6 +2656,8 @@
             function finishCopy(chosenName) {
                 copy.projectName = chosenName;
                 copy._historyBudgetId = mBTBatch2.uuid();
+                /* A copy must not stay wired to the original's shared cloud project: its edits would be submitted against that project. */
+                delete copy.collab_project_id;
                 /* A duplicate is a different job: new money reference, no invoices or payments. */
                 if (window.mBTMoney && typeof mBTMoney.afterDuplicate === 'function') mBTMoney.afterDuplicate(copy);
                 if (copy.exchangeRateState) {
@@ -4730,10 +4732,11 @@
     function hardResetApp() {
         var Backup = window.mBTFixBugsBackup;
         var signedIn = !!(window.mBTCollab && typeof mBTCollab.getSession === 'function' && mBTCollab.getSession());
-        Promise.resolve().then(function () { return localforage.keys(); }).catch(function () { return []; }).then(function (keys) {
-            var bKeys = Backup.budgetKeys(keys);
-            mBTME.confirm('Fix Bugs + Refresh', Backup.confirmText({ budgetCount: bKeys.length, signedIn: signedIn }), function () {
-                _fixBugsBackupThenRun(bKeys);
+        /* The backup covers the app's own project list (storage, OPFS and the legacy browser keys), not one store. */
+        Promise.resolve().then(function () { return mBT.data.getList(); }).catch(function () { return []; }).then(function (names) {
+            var list = Backup.keysFromNames((names || []).map(function (x) { return typeof x === 'string' ? x : (x && (x.name || x.projectName)); }));
+            mBTME.confirm('Fix Bugs + Refresh', Backup.confirmText({ budgetCount: list.length, signedIn: signedIn }), function () {
+                _fixBugsBackupThenRun(list);
             });
         });
     }
@@ -4741,16 +4744,26 @@
     function _fixBugsBackupThenRun(bKeys) {
         var Backup = window.mBTFixBugsBackup;
         var fileName = Backup.backupFileName(Date.now());
+        var isBudget = function (d) { return !!(window.mBTBudgetSafety && mBTBudgetSafety.budgetLike(d)); };
         window._buildExportJson(true, true).then(function (json) {
-            var check = Backup.verifyBackup(json, bKeys);
+            /* Every project the app lists is loaded the way the app itself loads it and written into the package, so a budget
+               that lives in OPFS or the legacy browser keys, or whose newest copy is not in the first store, is still in the file. */
+            var snap = JSON.parse(json); snap.localforage = snap.localforage || {};
+            return Promise.all(bKeys.map(function (k) {
+                return mBT.data.storage.load(k).then(function (d) { if (isBudget(d)) snap.localforage[k] = d; });
+            })).then(function () { return JSON.stringify(snap, null, 2); });
+        }).then(function (json) {
+            var check = Backup.verifyBackup(json, bKeys, isBudget);
             if (!check.ok) throw new Error('The backup could not be checked (' + check.reason + ').');
             window._downloadExportJson(json, fileName);
-            try {
-                if (window.mBTBackupConsent && typeof mBTBackupConsent.noteExport === 'function' && typeof budget !== 'undefined' && budget && budget.projectName) {
-                    mBTBackupConsent.noteExport({ localStorage: localStorage, project: budget.projectName, now: Date.now(), editCount: 0 });
-                }
-            } catch (_noteErr) { /* the backup reminder stamp is best effort */ }
             mBTME.confirm('Backup saved?', Backup.savedQuestionText({ fileName: fileName, budgets: check.budgets, bytes: check.bytes }), function () {
+                /* The reminder stamp is written only after the user says the file is there: a blocked download must not count as a backup. */
+                try {
+                    if (window.mBTBackupConsent && typeof mBTBackupConsent.noteExport === 'function' && typeof budget !== 'undefined' && budget && budget.projectName) {
+                        var note = function (n) { mBTBackupConsent.noteExport({ localStorage: localStorage, project: budget.projectName, now: Date.now(), editCount: n || 0 }); };
+                        if (typeof window.mBTHistoryEditCount === 'function') window.mBTHistoryEditCount(budget.projectName).then(note).catch(function () { note(0); }); else note(0);
+                    }
+                } catch (_noteErr) { /* the backup reminder stamp is best effort */ }
                 _runFixBugsSteps();
             });
         }).catch(function (e) {

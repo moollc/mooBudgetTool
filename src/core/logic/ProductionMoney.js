@@ -10,9 +10,10 @@
   var APPLIES = ['deposit', 'balance', 'other'];
   var KINDS = ['absorbed', 'reimbursable'];
   var MAX_ABS = 1e12;
+  var MAX_CENTS = 1e14;
 
   function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
-  function isInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; }
+  function isInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && Math.abs(v) <= MAX_CENTS; }
   function pad(n, w) { var s = String(n); while (s.length < w) s = '0' + s; return s; }
 
   function isDate(s) {
@@ -71,7 +72,8 @@
     if (m.mode !== 'invoicer') m.mode = 'standalone';
     if (!(isInt(m.depositPercent) && m.depositPercent >= 0 && m.depositPercent <= 100)) m.depositPercent = 50;
     var fromBudget = typeof budget.currency === 'string' && /^[A-Za-z]{3}$/.test(budget.currency) ? budget.currency.toUpperCase() : '';
-    var hasRecords = Array.isArray(m.invoices) && (m.invoices.length || (Array.isArray(m.payments) && m.payments.length));
+    ['invoices', 'payments', 'payouts'].forEach(function (k) { if (Array.isArray(m[k])) m[k] = m[k].filter(isObj); });
+    var hasRecords = ['invoices', 'payments', 'payouts'].some(function (k) { return Array.isArray(m[k]) && m[k].length > 0; });
     if (!(typeof m.currency === 'string' && /^[A-Z]{3}$/.test(m.currency)) || (fromBudget && !hasRecords)) m.currency = fromBudget || m.currency && /^[A-Z]{3}$/.test(m.currency) && m.currency || 'JMD';
     if (typeof m.budgetRef !== 'string' || !REF_RE.test(m.budgetRef)) m.budgetRef = newBudgetRef(opts.random);
     if (!Array.isArray(m.invoices)) m.invoices = [];
@@ -79,6 +81,13 @@
     if (!Array.isArray(m.payouts)) m.payouts = [];
     budget.money = m;
     return m;
+  }
+
+  /* A normalized copy of the money object that leaves the caller's budget exactly as it is (used by readers). */
+  function readMoney(budget) {
+    if (!isObj(budget)) return null;
+    var probe = { currency: budget.currency, money: isObj(budget.money) ? JSON.parse(JSON.stringify(budget.money)) : undefined };
+    return ensureMoney(probe);
   }
 
   /* A duplicate is a different job: new reference, no invoices, payments or payouts; the settings carry over. */
@@ -96,6 +105,8 @@
   function buildInvoice(budget) {
     var m = ensureMoney(budget);
     if (!m) throw new Error('no budget lines to invoice');
+    var budgetCurrency = typeof budget.currency === 'string' && /^[A-Za-z]{3}$/.test(budget.currency) ? budget.currency.toUpperCase() : m.currency;
+    if (budgetCurrency !== m.currency) throw new Error('the budget currency is now ' + budgetCurrency + ' but its money records are in ' + m.currency + ': change it back or start a new budget for the new currency');
     var lines = [];
     var sections = isObj(budget.sections) ? budget.sections : {};
     Object.keys(sections).forEach(function (sectionName) {
@@ -114,14 +125,35 @@
     if (!lines.length) throw new Error('no budget lines to invoice');
     var sub = lines.reduce(function (s, l) { return s + l.amountCents; }, 0);
     function extra(name, cents) { lines.push({ section: '', name: name, quantity: 1, rateCents: cents, amountCents: cents }); }
-    var contPct = parseFloat(budget.contingencyPercentage) || 0; var taxPct = parseFloat(budget.salesTaxPercentage) || 0; var discPct = parseFloat(budget.discountPercentage) || 0;
-    var cont = contPct > 0 ? halfUpDiv(sub * Math.round(contPct * 100), 10000) : 0;
-    var tax = taxPct > 0 ? halfUpDiv(sub * Math.round(taxPct * 100), 10000) : 0;
-    if (contPct > 0) extra('Contingency (' + pctText(contPct) + '%)', cont);
-    if (taxPct > 0) extra('Sales tax (' + pctText(taxPct) + '%)', tax);
-    var pre = sub + cont + tax; var disc = discPct > 0 ? halfUpDiv(pre * Math.round(discPct * 100), 10000) : 0;
-    if (discPct > 0) extra('Discount (' + pctText(discPct) + '%)', -disc);
-    var computed = pre - disc; var target;
+    var fin = root.mBT_Finance && typeof root.mBT_Finance.summary === 'function' ? root.mBT_Finance : null;
+    var computed;
+    if (fin) {
+      /* The app's own adjustment math (contingency, tax, enabled fringes, production fee, discount), each already rounded to cents. */
+      var work = JSON.parse(JSON.stringify(budget)); var sm = fin.summary(work);
+      var cont0 = toCents(sm.contingency || 0); var tax0 = toCents(sm.tax || 0);
+      if (cont0 !== 0) extra('Contingency (' + pctText(budget.contingencyPercentage || 0) + '%)', cont0);
+      if (tax0 !== 0) extra('Sales tax (' + pctText(budget.salesTaxPercentage || 0) + '%)', tax0);
+      (work.fringes || []).forEach(function (f) {
+        if (!f || f.enabled === false) return;
+        var c = toCents(f.amount || 0);
+        if (c !== 0) extra(String(f.name || 'Fringe'), c);
+      });
+      var fee0 = toCents(sm.productionFeeAmount || 0);
+      if (fee0 !== 0) extra('Production fee (' + pctText(sm.productionFeePercentage || 0) + '%)', fee0);
+      var disc0 = toCents(sm.discount || 0);
+      if (disc0 !== 0) extra('Discount (' + pctText(budget.discountPercentage || 0) + '%)', -disc0);
+      computed = lines.reduce(function (s, l) { return s + l.amountCents; }, 0);
+    } else {
+      var contPct = parseFloat(budget.contingencyPercentage) || 0; var taxPct = parseFloat(budget.salesTaxPercentage) || 0; var discPct = parseFloat(budget.discountPercentage) || 0;
+      var cont = contPct > 0 ? halfUpDiv(sub * Math.round(contPct * 100), 10000) : 0;
+      var tax = taxPct > 0 ? halfUpDiv(sub * Math.round(taxPct * 100), 10000) : 0;
+      if (contPct > 0) extra('Contingency (' + pctText(contPct) + '%)', cont);
+      if (taxPct > 0) extra('Sales tax (' + pctText(taxPct) + '%)', tax);
+      var pre = sub + cont + tax; var disc = discPct > 0 ? halfUpDiv(pre * Math.round(discPct * 100), 10000) : 0;
+      if (discPct > 0) extra('Discount (' + pctText(discPct) + '%)', -disc);
+      computed = pre - disc;
+    }
+    var target;
     try { target = toCents(budget.grandTotal); } catch (e) { target = NaN; }
     if (!isFinite(target)) throw new Error('budget totals are out of date: recalculate before invoicing');
     var diff = target - computed;
@@ -207,23 +239,33 @@
     var obj; try { obj = JSON.parse(text); } catch (e) { return fail('the file is not valid JSON'); }
     if (!isObj(obj) || obj.format !== 'invoicer-paid') return fail('this is not an Invoicer paid file');
     if (obj.version !== 1) return fail('unsupported version ' + obj.version + ' (this mBT reads version 1)');
-    var m = ensureMoney(budget);
+    var m = readMoney(budget);
+    if (!m) return fail('there is no budget to match this paid file against');
     if (obj.budgetRef !== m.budgetRef) return fail('this paid file belongs to another budget (' + obj.budgetRef + ', this budget is ' + m.budgetRef + ')');
     if (obj.currency !== m.currency) return fail('the currency ' + obj.currency + ' does not match this budget (' + m.currency + ')');
     if (!isDate(obj.asOf)) return fail('asOf must be a date like 2026-11-28');
-    var paid = Array.isArray(obj.paid) ? obj.paid : [];
+    if (!Array.isArray(obj.paid)) return fail('paid must be a list of payments');
+    var paid = obj.paid;
     for (var i = 0; i < paid.length; i++) {
-      if (!isObj(paid[i]) || !isInt(paid[i].amountCents) || paid[i].amountCents < 0) return fail('paid amount ' + (i + 1) + ' must be a whole number of cents, zero or more');
+      var row = paid[i]; var n = i + 1;
+      if (!isObj(row) || !isInt(row.amountCents) || row.amountCents < 0) return fail('paid amount ' + n + ' must be a whole number of cents, zero or more');
+      if (typeof row.receipt !== 'string' || !row.receipt.trim()) return fail('paid row ' + n + ' needs a receipt number');
+      if (!isDate(row.date)) return fail('paid row ' + n + ' needs a real date like 2026-11-28');
+      if (APPLIES.indexOf(row.kind) === -1) return fail('paid row ' + n + ' kind must be deposit, balance or other');
     }
-    var invoiced = liveInvoices(m).length ? summary(m).invoicedCents : buildInvoice(budget).totalCents;
+    /* The paid file answers the invoice that was exported: the newest live one, or the one built from the budget. */
+    var live = m.invoices.filter(function (inv) { return inv.status !== 'void'; });
+    var invoiced;
+    if (live.length) invoiced = isInt(live[live.length - 1].totalCents) ? live[live.length - 1].totalCents : 0;
+    else { try { invoiced = buildInvoice(JSON.parse(JSON.stringify(budget))).totalCents; } catch (e) { return fail('this budget cannot be invoiced yet: ' + e.message); } }
     var paidSum = paid.reduce(function (s, p) { return s + p.amountCents; }, 0);
     if (!isInt(obj.outstandingCents) || obj.outstandingCents !== Math.max(0, invoiced - paidSum)) return fail('outstanding does not equal the invoiced total minus the paid amounts');
     return { ok: true, value: { format: 'invoicer-paid', version: 1, budgetRef: obj.budgetRef, asOf: obj.asOf, currency: obj.currency,
-      paid: paid.map(function (p) { return { receipt: str(p.receipt), date: str(p.date), amountCents: p.amountCents, kind: str(p.kind) }; }), outstandingCents: obj.outstandingCents } };
+      paid: paid.map(function (p) { return { receipt: p.receipt.trim(), date: p.date, amountCents: p.amountCents, kind: p.kind }; }), outstandingCents: obj.outstandingCents } };
   }
 
   var api = { toCents: toCents, fromCents: fromCents, newBudgetRef: newBudgetRef, ensureMoney: ensureMoney, afterDuplicate: afterDuplicate,
-    buildInvoice: buildInvoice, addPayment: addPayment, addPayout: addPayout, summary: summary, exportPackage: exportPackage, parseInvoicerPaid: parseInvoicerPaid };
+    readMoney: readMoney, buildInvoice: buildInvoice, addPayment: addPayment, addPayout: addPayout, summary: summary, exportPackage: exportPackage, parseInvoicerPaid: parseInvoicerPaid };
   root.mBTMoney = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : (typeof self !== 'undefined' ? self : this));

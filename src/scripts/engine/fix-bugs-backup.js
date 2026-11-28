@@ -18,6 +18,12 @@
       '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.moo';
   }
 
+  function keysFromNames(names) {
+    var out = [];
+    (names || []).forEach(function (n) { if (typeof n === 'string' && n) out.push(BUDGET_PREFIX + n); });
+    return out;
+  }
+
   function budgetKeys(keys) {
     var out = [];
     (keys || []).forEach(function (k) {
@@ -35,7 +41,10 @@
     return String(text).length;
   }
 
-  function verifyBackup(json, expectedKeys) {
+  function looksLikeBudget(v) { return !!(v && typeof v === 'object' && !Array.isArray(v) && v.sections && typeof v.sections === 'object'); }
+
+  function verifyBackup(json, expectedKeys, isBudget) {
+    var check = typeof isBudget === 'function' ? isBudget : looksLikeBudget;
     var expected = expectedKeys || [];
     var bytes = typeof json === 'string' ? byteLength(json) : 0;
     var snap = null;
@@ -44,10 +53,10 @@
       return { ok: false, budgets: 0, bytes: bytes, missing: expected.slice(), reason: 'the backup is not valid JSON' };
     }
     var held = (snap.localforage && typeof snap.localforage === 'object') ? snap.localforage : {};
-    var missing = expected.filter(function (k) { var v = held[k]; return !(v && typeof v === 'object'); });
+    var missing = expected.filter(function (k) { return !check(held[k]); });
     var budgets = expected.length - missing.length;
     if (missing.length) {
-      return { ok: false, budgets: budgets, bytes: bytes, missing: missing, reason: 'missing budgets: ' + missing.join(', ') };
+      return { ok: false, budgets: budgets, bytes: bytes, missing: missing, reason: 'missing or unreadable budgets: ' + missing.join(', ') };
     }
     return { ok: true, budgets: budgets, bytes: bytes, missing: [], reason: '' };
   }
@@ -60,10 +69,10 @@
       'First, mBT downloads a backup file of everything stored on this device' + (n ? ' (' + plural(n, 'budget', 'budgets') + ')' : '') +
       ' and asks you to confirm that it saved. If the backup fails, nothing is changed.\n\n';
     if (n > 0 && !opts.signedIn) {
-      text += 'Warning: ' + plural(n, 'budget is', 'budgets are') + ' stored only in this browser and not saved to an account. ' +
-        'The backup file is your only other copy, so keep it somewhere safe.\n\n';
+      text += 'Warning: ' + plural(n, 'budget is', 'budgets are') + ' not saved to an account from this browser. ' +
+        'The backup file may be your only other copy, so keep it somewhere safe.\n\n';
     } else if (n > 0 && opts.signedIn) {
-      text += 'You are signed in, so budgets you have synced are also in your account. The backup file is a second copy.\n\n';
+      text += 'You are signed in, but mBT cannot tell which budgets on this device have synced to your account. Treat the backup file as a copy you may need.\n\n';
     }
     return text + 'Continue?';
   }
@@ -71,7 +80,7 @@
   function savedQuestionText(info) {
     info = info || {};
     var kb = Math.max(1, Math.round((Number(info.bytes) || 0) / 1024));
-    return 'mBT downloaded ' + (info.fileName || 'the backup') + '\n' +
+    return 'mBT asked your browser to save ' + (info.fileName || 'the backup') + '\n' +
       plural(Number(info.budgets) || 0, 'budget', 'budgets') + ', ' + kb + ' KB.\n\n' +
       'Check your Downloads folder. Choose Confirm only if you can see the file. If not, choose Cancel and nothing will be changed.';
   }
@@ -84,6 +93,7 @@
     BUDGET_PREFIX: BUDGET_PREFIX,
     backupFileName: backupFileName,
     budgetKeys: budgetKeys,
+    keysFromNames: keysFromNames,
     verifyBackup: verifyBackup,
     confirmText: confirmText,
     savedQuestionText: savedQuestionText,
