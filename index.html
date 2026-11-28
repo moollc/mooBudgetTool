@@ -4739,7 +4739,6 @@
             var names = (res[0] || []).map(function (x) { return typeof x === 'string' ? x : (x && (x.name || x.projectName)); });
             var listed = Backup.keysFromNames(names);
             var stored = Backup.budgetKeys(res[1] || []);
-            if (!listed.length && stored.length) throw new Error('The budget list came back empty but ' + stored.length + ' stored budget(s) exist.');
             /* The app's project list hides some names (for example one ending in rates). Every stored or legacy key is a candidate, and every
                candidate that holds a budget is loaded the way the app loads it, so the file cannot silently omit a budget the list hides. */
             var cand = {}; listed.concat(stored, Backup.budgetKeys(Object.keys(localStorage))).forEach(function (k) { cand[k] = true; });

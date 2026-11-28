@@ -158,6 +158,7 @@
     var target;
     try { target = toCents(budget.grandTotal); } catch (e) { target = NaN; }
     if (!isFinite(target)) throw new Error('budget totals are out of date: recalculate before invoicing');
+    if (target < 0) throw new Error('the budget total is negative: check the discount and fee percentages before invoicing');
     var diff = target - computed;
     if (diff !== 0) {
       if (Math.abs(diff) > 2 + lines.length) throw new Error('budget totals are out of date: recalculate before invoicing');
