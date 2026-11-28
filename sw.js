@@ -45,6 +45,7 @@ var PRECACHE_ASSETS = [
     './src/scripts/engine/hospital-fallback.js',
     './src/scripts/engine/hospital-lookup.js',
     './src/scripts/engine/backup-consent.js',
+    './src/scripts/engine/fix-bugs-backup.js',
     './src/scripts/engine/publisher.js',
     './src/core/logic/DocumentProjection.js',
     './src/core/logic/ShootSchedule.js',

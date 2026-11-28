@@ -197,6 +197,7 @@
     <script src="./src/scripts/engine/hospital-fallback.js"></script>
     <script src="./src/scripts/engine/hospital-lookup.js"></script>
     <script src="./src/scripts/engine/backup-consent.js"></script>
+    <script src="./src/scripts/engine/fix-bugs-backup.js"></script>
     <script src="./src/scripts/engine/publisher.js"></script>
     <script src="./src/core/logic/DocumentProjection.js"></script>
     <script src="./src/core/logic/ShootSchedule.js"></script>
@@ -4721,10 +4722,41 @@
         return stats;
     }
 
+    /* K1 (Build List v2 item 6): Fix Bugs never deletes budgets. It downloads a full backup first, checks that every budget
+       is inside it, and asks the user to confirm the file saved. Only then does it repair and clear the app cache. */
     function hardResetApp() {
-        mBTME.confirm("Fix Bugs + Refresh", "This will:\n1. Repair any corrupted data fields in your current budget\n2. Refresh the OpenGate rate card\n3. Wipe the app cache to pull the latest version\n\nYour budgets, contacts, and cloud auth are never touched. Continue?", function () {
+        var Backup = window.mBTFixBugsBackup;
+        var signedIn = !!(window.mBTCollab && typeof mBTCollab.getSession === 'function' && mBTCollab.getSession());
+        Promise.resolve().then(function () { return localforage.keys(); }).catch(function () { return []; }).then(function (keys) {
+            var bKeys = Backup.budgetKeys(keys);
+            mBTME.confirm('Fix Bugs + Refresh', Backup.confirmText({ budgetCount: bKeys.length, signedIn: signedIn }), function () {
+                _fixBugsBackupThenRun(bKeys);
+            });
+        });
+    }
 
-            /* Step 1: data integrity repair on the live budget */
+    function _fixBugsBackupThenRun(bKeys) {
+        var Backup = window.mBTFixBugsBackup;
+        var fileName = Backup.backupFileName(Date.now());
+        window._buildExportJson(true, true).then(function (json) {
+            var check = Backup.verifyBackup(json, bKeys);
+            if (!check.ok) throw new Error('The backup could not be checked (' + check.reason + ').');
+            window._downloadExportJson(json, fileName);
+            try {
+                if (window.mBTBackupConsent && typeof mBTBackupConsent.noteExport === 'function' && typeof budget !== 'undefined' && budget && budget.projectName) {
+                    mBTBackupConsent.noteExport({ localStorage: localStorage, project: budget.projectName, now: Date.now(), editCount: 0 });
+                }
+            } catch (_noteErr) { /* the backup reminder stamp is best effort */ }
+            mBTME.confirm('Backup saved?', Backup.savedQuestionText({ fileName: fileName, budgets: check.budgets, bytes: check.bytes }), function () {
+                _runFixBugsSteps();
+            });
+        }).catch(function (e) {
+            mBTME.alert('Fix Bugs stopped', Backup.failedText(e && e.message));
+        });
+    }
+
+    function _runFixBugsSteps() {
+        /* Step 1: data integrity repair on the live budget */
             var stats = _repairBudgetData();
             var repairMsg = 'Data repair complete — ' + stats.items + ' items checked, ' +
                 stats.nanFixes + ' field(s) corrected, ' + stats.dupes + ' duplicate ID(s) resolved.';
@@ -4758,8 +4790,13 @@
             }
 
             /* Step 4: reload after queues flush */
-            setTimeout(function () { window.location.reload(true); }, 800);
-        });
+            /* The old worker keeps controlling this page until it reloads and can save a file back into its cache, so sweep once more right before the reload. */
+            setTimeout(function () {
+                var reloadNow = function () { window.location.reload(true); };
+                if ('caches' in window) {
+                    caches.keys().then(function (names) { return Promise.all(names.map(function (n) { return caches.delete(n); })); }).then(reloadNow, reloadNow);
+                } else { reloadNow(); }
+            }, 800);
     }
 
     /* --- 4. Sonic Handshake (Phase 111.1: Audio Feedback Service) --- */
@@ -10292,11 +10329,8 @@
         mBTME.open('export-dialog', 'Export Budget Package', content, 'max-w-sm');
     };
 
-    window._runExport = function () {
-        var includeDocs = document.getElementById('exp-include-docs') ? document.getElementById('exp-include-docs').checked : true;
-        var includeContacts = document.getElementById('exp-include-contacts') ? document.getElementById('exp-include-contacts').checked : true;
-        mBTME.close('export-dialogModal');
-
+    /* K1: the package builder and the download are shared by the Export dialog and the Fix Bugs backup. */
+    window._buildExportJson = function (includeDocs, includeContacts) {
         /* Z5: finish any in-flight Docs saved-document migration before reading packages. */
         var pendingMigration = window.__mbtPendingSavedDocsMigration;
         var waitMigration = (pendingMigration && typeof pendingMigration.then === 'function')
@@ -10310,7 +10344,7 @@
                 : { version: 1, exportedAt: new Date().toISOString(), stores: {}, localforage: {} };
         });
 
-        basePromise.then(function (snapshot) {
+        return basePromise.then(function (snapshot) {
             /* Enumerate and attach active localforage budgets (Budget Editor layer) */
             return localforage.keys().then(function (keys) {
                 keys = keys || [];
@@ -10359,16 +10393,27 @@
 
                 return JSON.stringify(snapshot, null, 2);
             });
-        }).then(function (finalJson) {
-            var blob = new Blob([finalJson], { type: 'application/json' });
-            var url = URL.createObjectURL(blob);
-            var a = document.createElement('a');
-            a.href = url;
-            a.download = 'mBT-export-' + new Date().toISOString().split('T')[0] + '.moo';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+        });
+    };
+
+    window._downloadExportJson = function (finalJson, fileName) {
+        var blob = new Blob([finalJson], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    window._runExport = function () {
+        var includeDocs = document.getElementById('exp-include-docs') ? document.getElementById('exp-include-docs').checked : true;
+        var includeContacts = document.getElementById('exp-include-contacts') ? document.getElementById('exp-include-contacts').checked : true;
+        mBTME.close('export-dialogModal');
+        window._buildExportJson(includeDocs, includeContacts).then(function (finalJson) {
+            window._downloadExportJson(finalJson, 'mBT-export-' + new Date().toISOString().split('T')[0] + '.moo');
             try {
                 if (window.mBTBackupConsent && typeof mBTBackupConsent.noteExport === 'function' && typeof budget !== 'undefined' && budget && budget.projectName) {
                     var _exportEdits = 0;
