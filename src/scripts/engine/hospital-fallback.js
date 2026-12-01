@@ -16,6 +16,20 @@
     "retrievedAt": "2026-11-27T22:13:01.406400+00:00"
   },
   {
+    "name": "Andrews Memorial Hospital",
+    "parish": "Kingston and Saint Andrew",
+    "phones": [
+      {
+        "number": "876-926-7401"
+      },
+      {
+        "number": "876-618-1810"
+      }
+    ],
+    "sourceUrl": "https://www.andrewsmemorialhospital.com/",
+    "retrievedAt": "2026-12-01T13:02:37.682Z"
+  },
+  {
     "name": "Annotto Bay Hospital",
     "parish": "Saint Mary",
     "phones": [
@@ -101,6 +115,45 @@
     ],
     "sourceUrl": "https://www.wrha.gov.jm/health-facilities/trelawny/",
     "retrievedAt": "2026-11-27T21:52:26.944785+00:00"
+  },
+  {
+    "name": "Gynae Associates Hospital",
+    "parish": "Kingston and Saint Andrew",
+    "phones": [
+      {
+        "number": "876-929-5038"
+      },
+      {
+        "number": "876-669-2851"
+      }
+    ],
+    "sourceUrl": "https://gynaeassociates.com/contact/",
+    "retrievedAt": "2026-12-01T13:02:37.682Z"
+  },
+  {
+    "name": "Hargreaves Memorial Hospital",
+    "parish": "Manchester",
+    "phones": [
+      {
+        "number": "876-962-2040"
+      }
+    ],
+    "sourceUrl": "https://www.gov.uk/government/publications/list-of-medical-facilitiespractitioners-in-jamaica/list-of-medical-facilities-in-jamaica",
+    "retrievedAt": "2026-12-01T13:02:37.682Z"
+  },
+  {
+    "name": "Hospiten Montego Bay",
+    "parish": "Saint James",
+    "phones": [
+      {
+        "number": "876-618-4455"
+      },
+      {
+        "number": "876-618-1077"
+      }
+    ],
+    "sourceUrl": "https://hospiten.com/en/hospitals/hospiten-montego-bay",
+    "retrievedAt": "2026-12-01T13:02:37.682Z"
   },
   {
     "name": "Kingston Public Hospital",
