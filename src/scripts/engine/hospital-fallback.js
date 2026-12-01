@@ -375,22 +375,29 @@
     "retrievedAt": "2026-11-27T22:12:26.384252+00:00"
   }
 ]);
-  function normalizeHospitalName(name) {
+  function normalizeWith(name, dropApostrophes) {
     var s = String(name || '');
     try { s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
     /* Drop parenthesised abbreviations such as "(KPH)" before punctuation strip. */
     s = s.replace(/\([^)]*\)/g, ' ');
-    s = s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+    s = s.toLowerCase();
+    /* Matching only: "Ann's" and "Anns" read alike. The public value keeps the old spacing. */
+    if (dropApostrophes) s = s.replace(/['\u2019]/g, '');
+    s = s.replace(/[^a-z0-9\s]/g, ' ');
+    /* The whole words st and saint (any case, optional dot) are one token. */
+    s = s.replace(/\b(?:st|saint)\b/g, 'saint');
     /* Only the word hospital is stripped. Keep regional, public, general, community. */
     s = s.replace(/\bhospital\b/g, ' ');
     return s.replace(/\s+/g, ' ').trim();
   }
+  function normalizeHospitalName(name) { return normalizeWith(name, false); }
+  function matchKey(name) { return normalizeWith(name, true); }
   function phoneFromFallback(name) {
-    var key = normalizeHospitalName(name);
+    var key = matchKey(name);
     if (!key) return null;
     for (var i = 0; i < LIST.length; i++) {
       var row = LIST[i];
-      if (normalizeHospitalName(row.name) !== key) continue;
+      if (matchKey(row.name) !== key) continue;
       var phones = row.phones || [];
       if (!phones.length || !phones[0].number) return null;
       return {
