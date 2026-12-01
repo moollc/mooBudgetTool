@@ -1307,63 +1307,13 @@ window.mBTRouter = (function () {
 
         /* --- load-budget: AI-generated .moo payload from Oracle iframe --- */
         } else if (action === 'load-budget' && payload.budgetData) {
-            function sanitizeBudgetNode(node, opts) {
-                if (typeof node === 'string') {
-                    if (opts && opts.preserve) return node;
-                    return node.replace(/<[^>]*>/g, '').substring(0, 500);
-                }
-                if (Array.isArray(node)) {
-                    return node.map(function (item) { return sanitizeBudgetNode(item, opts); });
-                }
-                if (node && typeof node === 'object') {
-                    var c = {};
-                    Object.keys(node).forEach(function (k) {
-                        /* N9: savedDocs editorData strings stay intact (same as .moo restore); every other field still sanitizes. */
-                        if (opts && opts.inSavedDoc && k === 'editorData') {
-                            c[k] = sanitizeBudgetNode(node[k], { preserve: true });
-                        } else if (!opts && k === 'savedDocs') {
-                            c[k] = sanitizeBudgetNode(node[k], { inSavedDoc: true });
-                        } else if (opts && opts.preserve) {
-                            c[k] = sanitizeBudgetNode(node[k], opts);
-                        } else if (opts && opts.inSavedDoc) {
-                            c[k] = sanitizeBudgetNode(node[k], opts);
-                        } else {
-                            c[k] = sanitizeBudgetNode(node[k]);
-                        }
-                    });
-                    return c;
-                }
-                return node;
-            }
-            var lbSanitized = sanitizeBudgetNode(payload.budgetData);
-            if (!lbSanitized.projectName || typeof lbSanitized.sections !== 'object') {
+            var lbSanitized = window.mBTBudgetSanitize.sanitizeImportedBudget(payload.budgetData, {
+                filteredItemIndexes: true, preserveSavedDocs: true
+            });
+            if (!lbSanitized || !lbSanitized.projectName || !lbSanitized.sections || typeof lbSanitized.sections !== 'object') {
                 if (window.mBTME) mBTME.alert('Invalid Budget', 'The AI returned an incomplete structure. Try again with more detail.');
                 return;
             }
-            Object.keys(lbSanitized.sections).forEach(function (sName) {
-                var sec = lbSanitized.sections[sName];
-                if (!sec.id) sec.id = sName.toLowerCase().replace(/\s+/g, '_').substring(0, 20);
-                if (sec.isOpen === undefined) sec.isOpen = true;
-                if (!Array.isArray(sec.items)) { sec.items = []; return; }
-                sec.items = sec.items
-                    .filter(function (it) { return it && typeof it.description === 'string'; })
-                    .map(function (it, idx) {
-                        it.id         = it.id || ('item_' + idx + '_' + Math.random().toString(36).substr(2, 4));
-                        it.quantity   = Number(it.quantity)   || 1;
-                        it.rate       = Number(it.rate)       || 0;
-                        it.multiplier = Number(it.multiplier) || 1;
-                        it.actual     = Number(it.actual)     || 0;
-                        it.unit       = it.unit     || 'Flat';
-                        it.rateType   = it.rateType || 'negotiable';
-                        it.crew       = it.crew     || {};
-                        return it;
-                    });
-            });
-            lbSanitized.company                = lbSanitized.company                || '';
-            lbSanitized.startDate              = lbSanitized.startDate              || new Date().toISOString().split('T')[0];
-            lbSanitized.contingencyPercentage  = Number(lbSanitized.contingencyPercentage)  || 10;
-            lbSanitized.salesTaxPercentage     = Number(lbSanitized.salesTaxPercentage)     || 0;
-            lbSanitized.discountPercentage     = Number(lbSanitized.discountPercentage)     || 0;
             if (Object.prototype.hasOwnProperty.call(lbSanitized, 'productionFeePercentage')) lbSanitized.productionFeePercentage = window.mBT_Finance.normalizeProductionFee(lbSanitized.productionFeePercentage);
             window.mBT_Finance.reconcile(lbSanitized);
             lbSanitized.documents              = Array.isArray(lbSanitized.documents)    ? lbSanitized.documents    : [];

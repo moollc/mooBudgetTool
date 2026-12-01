@@ -1,7 +1,7 @@
 /* ========= v1.1 SW: Offline Endurance Cache — full asset precache v2.4 ========= */
  /* LEGAL: UserAgreement.md and PrivacyPolicy.md are explicitly precached for offline access */
 
-var CACHE_NAME = 'mbt-monolith-cache-v24.22';
+var CACHE_NAME = 'mbt-monolith-cache-v24.23';
 
 var PRECACHE_ASSETS = [
     /* --- Shell entry --- */
@@ -55,6 +55,7 @@ var PRECACHE_ASSETS = [
     './src/data/document-field-map.json',
 
     /* --- Event routing & AI bridge --- */
+    './src/core/logic/BudgetSanitize.js',
     './src/core/logic/EventRouter.js',
     './src/core/logic/AIModule.js',
     './src/core/logic/VoiceInput.js',

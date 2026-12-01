@@ -3477,58 +3477,11 @@ window.mBTAIModule = {
             if (mBTME) mBTME.alert('Error', 'Budget data or data layer unavailable.');
             return false;
         }
-        function sanitizeBudgetNode(node) {
-            if (typeof node === 'string') return node.replace(/<[^>]*>/g, '').substring(0, 500);
-            if (Array.isArray(node)) {
-                var arr = [];
-                var ai;
-                for (ai = 0; ai < node.length; ai++) arr.push(sanitizeBudgetNode(node[ai]));
-                return arr;
-            }
-            if (node && typeof node === 'object') {
-                var c = {};
-                var keys = Object.keys(node);
-                var ki;
-                for (ki = 0; ki < keys.length; ki++) c[keys[ki]] = sanitizeBudgetNode(node[keys[ki]]);
-                return c;
-            }
-            return node;
-        }
-        var lbSanitized = sanitizeBudgetNode(budgetData);
-        if (!lbSanitized.projectName || typeof lbSanitized.sections !== 'object') {
+        var lbSanitized = window.mBTBudgetSanitize.sanitizeImportedBudget(budgetData);
+        if (!lbSanitized || !lbSanitized.projectName || !lbSanitized.sections || typeof lbSanitized.sections !== 'object') {
             if (mBTME) mBTME.alert('Invalid Budget', 'The AI returned an incomplete structure. Try again with more detail.');
             return false;
         }
-        var sNames = Object.keys(lbSanitized.sections);
-        var si;
-        for (si = 0; si < sNames.length; si++) {
-            var sName = sNames[si];
-            var sec = lbSanitized.sections[sName];
-            if (!sec.id) sec.id = sName.toLowerCase().replace(/\s+/g, '_').substring(0, 20);
-            if (sec.isOpen === undefined) sec.isOpen = true;
-            if (!Array.isArray(sec.items)) { sec.items = []; continue; }
-            var nextItems = [];
-            var ii;
-            for (ii = 0; ii < sec.items.length; ii++) {
-                var it = sec.items[ii];
-                if (!it || typeof it.description !== 'string') continue;
-                it.id = it.id || ('item_' + ii + '_' + Math.random().toString(36).substr(2, 4));
-                it.quantity = Number(it.quantity) || 1;
-                it.rate = Number(it.rate) || 0;
-                it.multiplier = Number(it.multiplier) || 1;
-                it.actual = Number(it.actual) || 0;
-                it.unit = it.unit || 'Flat';
-                it.rateType = it.rateType || 'negotiable';
-                it.crew = it.crew || {};
-                nextItems.push(it);
-            }
-            sec.items = nextItems;
-        }
-        lbSanitized.company = lbSanitized.company || '';
-        lbSanitized.startDate = lbSanitized.startDate || new Date().toISOString().split('T')[0];
-        lbSanitized.contingencyPercentage = Number(lbSanitized.contingencyPercentage) || 10;
-        lbSanitized.salesTaxPercentage = Number(lbSanitized.salesTaxPercentage) || 0;
-        lbSanitized.discountPercentage = Number(lbSanitized.discountPercentage) || 0;
         if (Object.prototype.hasOwnProperty.call(lbSanitized, 'productionFeePercentage')) lbSanitized.productionFeePercentage = window.mBT_Finance.normalizeProductionFee(lbSanitized.productionFeePercentage);
         window.mBT_Finance.reconcile(lbSanitized);
         lbSanitized.documents = Array.isArray(lbSanitized.documents) ? lbSanitized.documents : [];
