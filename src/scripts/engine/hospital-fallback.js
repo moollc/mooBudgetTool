@@ -227,6 +227,12 @@
     "parish": "Saint Mary",
     "phones": [
       {
+        "number": "876-613-8500"
+      },
+      {
+        "number": "876-994-2228"
+      },
+      {
         "number": "876-994-9979"
       }
     ],
@@ -276,6 +282,9 @@
       },
       {
         "number": "876-972-0150"
+      },
+      {
+        "number": "876-972-2272"
       }
     ],
     "sourceUrl": "https://www.nerha.gov.jm/directory",
